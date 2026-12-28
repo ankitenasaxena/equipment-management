@@ -52,7 +52,7 @@ code { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 form p { margin-top: 10px; font-size: 13px; }
 label { display: block; margin-top: 18px; font-size: 13px; font-weight: 600; }
 label[hidden] { display: none; }
-label span { margin-left: 5px; font-size: 12px; color: #5e6d87; font-weight: 450; }
+label span:last-of-type { margin-left: 5px; font-size: 12px; color: #5e6d87; font-weight: 450; }
 input, textarea, select { display: block; width: 100%; margin-top: 7px; border: 1px solid #d4dbe8; border-radius: 7px; padding: 10px 12px; background: white; }
 input { width: 150px; }
 textarea { background: #f8fafe; resize: vertical; }

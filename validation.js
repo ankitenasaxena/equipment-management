@@ -40,28 +40,32 @@ function date(value, label) {
 }
 
 export function equipmentInput(body, current = {}) {
-  checkFields(body, ['assetTag', 'name', 'category', 'status', 'location', 'nextServiceDate']);
+  checkFields(body, ['assetTag', 'name', 'branch', 'category', 'status', 'location', 'nextServiceDate']);
   const data = { ...current, ...body };
   const assetTag = text(data.assetTag, 'Asset tag', 30);
   check(/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(assetTag),
     'Asset tag must start with a letter or number and use only letters, numbers, dashes or underscores.');
   const name = text(data.name, 'Equipment name', 100);
   const location = text(data.location, 'Location', 100);
-  const { category, status, nextServiceDate = null } = data;
-  check(['Vehicles', 'Communications', 'Power', 'Optics', 'Medical', 'Support'].includes(category),
+  const { branch, category, status, nextServiceDate = null } = data;
+  check(['Army', 'Navy', 'Air Force'].includes(branch), 'Select Army, Navy or Air Force for the branch.');
+  check(['Vehicles', 'Vessels', 'Aircraft', 'Communications', 'Power', 'Optics', 'Medical', 'Support'].includes(category),
     'Select a valid equipment category.');
   check(['Available', 'In maintenance', 'Out of service'].includes(status), 'Select a valid equipment status.');
   if (nextServiceDate !== null) date(nextServiceDate, 'Next service date');
-  return { assetTag: assetTag.toUpperCase(), name, category, status, location, nextServiceDate };
+  return { assetTag: assetTag.toUpperCase(), name, branch, category, status, location, nextServiceDate };
 }
 
-export function maintenanceInput(body) {
-  checkFields(body, ['equipmentId', 'serviceDate', 'type', 'notes']);
-  const { equipmentId, serviceDate, type } = body;
+export function maintenanceInput(body, current) {
+  const allowed = ['serviceDate', 'type', 'notes'];
+  if (!current) allowed.push('equipmentId');
+  checkFields(body, allowed);
+  const data = { ...current, ...body };
+  const { equipmentId, serviceDate, type } = data;
   check(Number.isSafeInteger(equipmentId) && equipmentId > 0, 'Equipment ID must be a positive integer.');
   date(serviceDate, 'Service date');
   check(serviceDate <= localDate(), 'Service date cannot be in the future.');
   check(['Inspection', 'Preventive', 'Repair'].includes(type), 'Select a valid maintenance type.');
-  const notes = text(body.notes, 'Notes', 500);
+  const notes = text(data.notes, 'Notes', 500);
   return { equipmentId, serviceDate, type, notes };
 }

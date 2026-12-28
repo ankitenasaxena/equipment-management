@@ -33,6 +33,12 @@ export function createApp(db) {
     return item;
   }
 
+  function findMaintenance(id) {
+    const record = db.prepare(`${maintenanceQuery} WHERE m.id = ?`).get(id);
+    if (!record) throw new ApiError(404, 'Maintenance record not found.');
+    return record;
+  }
+
   app.get('/api/equipment', (req, res) => {
     res.json(db.prepare(`${equipmentQuery} ORDER BY e.id DESC`).all());
   });
@@ -44,8 +50,8 @@ export function createApp(db) {
   app.post('/api/equipment', (req, res) => {
     const input = equipmentInput(req.body);
     const { lastInsertRowid } = db.prepare(`
-      INSERT INTO equipment (assetTag, name, category, status, location, nextServiceDate)
-      VALUES (:assetTag, :name, :category, :status, :location, :nextServiceDate)
+      INSERT INTO equipment (assetTag, name, branch, category, status, location, nextServiceDate)
+      VALUES (:assetTag, :name, :branch, :category, :status, :location, :nextServiceDate)
     `).run(input);
     res.status(201).location(`/api/equipment/${lastInsertRowid}`).json(findEquipment(lastInsertRowid));
   });
@@ -54,7 +60,7 @@ export function createApp(db) {
     const id = parseId(req.params.id);
     const input = equipmentInput(req.body, findEquipment(id));
     db.prepare(`
-      UPDATE equipment SET assetTag = :assetTag, name = :name, category = :category,
+      UPDATE equipment SET assetTag = :assetTag, name = :name, branch = :branch, category = :category,
         status = :status, location = :location, nextServiceDate = :nextServiceDate
       WHERE id = :id
     `).run({ ...input, id });
@@ -82,7 +88,21 @@ export function createApp(db) {
       INSERT INTO maintenance (equipmentId, serviceDate, type, notes)
       VALUES (:equipmentId, :serviceDate, :type, :notes)
     `).run(input);
-    res.status(201).json(db.prepare(`${maintenanceQuery} WHERE m.id = ?`).get(lastInsertRowid));
+    res.status(201).json(findMaintenance(lastInsertRowid));
+  });
+
+  app.patch('/api/maintenance/:id', (req, res) => {
+    const id = parseId(req.params.id);
+    const { serviceDate, type, notes } = maintenanceInput(req.body, findMaintenance(id));
+    db.prepare('UPDATE maintenance SET serviceDate = ?, type = ?, notes = ? WHERE id = ?')
+      .run(serviceDate, type, notes, id);
+    res.json(findMaintenance(id));
+  });
+
+  app.delete('/api/maintenance/:id', (req, res) => {
+    const { changes } = db.prepare('DELETE FROM maintenance WHERE id = ?').run(parseId(req.params.id));
+    if (!changes) throw new ApiError(404, 'Maintenance record not found.');
+    res.status(204).end();
   });
 
   app.use((req, res) => res.status(404).json({ error: 'Route not found.' }));

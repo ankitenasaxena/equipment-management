@@ -8,7 +8,7 @@ import { createApp } from '../app.js';
 import { openDatabase } from '../database.js';
 
 const equipment = {
-  assetTag: 'eq-test', name: 'Demo Field Radio', category: 'Communications',
+  assetTag: 'eq-test', name: 'Demo Field Radio', branch: 'Army', category: 'Communications',
   status: 'Available', location: 'Depot Blue', nextServiceDate: '2024-12-01',
 };
 const service = { type: 'Inspection', serviceDate: '2024-05-01', notes: 'Case checked.' };
@@ -47,7 +47,9 @@ test('a new database is seeded once, even if the inventory is later emptied', as
     const counts = ['Available', 'In maintenance', 'Out of service']
       .map(status => rows.filter(item => item.status === status).length);
     assert.deepEqual(counts, [16, 5, 3]);
-    assert.ok((await request('GET', '/maintenance', 200)).length > 0);
+    const branches = ['Army', 'Navy', 'Air Force'].map(branch => rows.filter(item => item.branch === branch).length);
+    assert.deepEqual(branches, [8, 8, 8]);
+    assert.equal((await request('GET', '/maintenance', 200)).length, 48);
     for (const row of rows) await request('DELETE', `/equipment/${row.id}`, 204);
   }, file);
   await withApi(async request => {
@@ -56,13 +58,36 @@ test('a new database is seeded once, even if the inventory is later emptied', as
   }, file);
 });
 
+test('a customized version 1 database retains its equipment and maintenance history', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'equipment-migration-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'legacy.sqlite');
+  const legacy = openDatabase(file);
+  legacy.exec(`
+    ALTER TABLE equipment DROP COLUMN branch;
+    PRAGMA user_version = 1;
+    UPDATE equipment SET name = 'Demo Rescue Boat' WHERE id = 1;
+    UPDATE maintenance SET notes = 'Custom inspection notes' WHERE id = 1;
+  `);
+  const history = legacy.prepare('SELECT * FROM maintenance ORDER BY id').all();
+  const assets = legacy.prepare('SELECT * FROM equipment ORDER BY id').all();
+  legacy.close();
+  const db = openDatabase(file);
+  t.after(() => db.close());
+  const migrated = db.prepare('SELECT * FROM equipment ORDER BY id').all();
+  assert.equal(migrated[0].branch, 'Navy');
+  assert.deepEqual(migrated.map(({ branch, ...item }) => item), assets.map(item => ({ ...item })));
+  assert.deepEqual(db.prepare('SELECT * FROM maintenance ORDER BY id').all(), history);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
+});
+
 test('equipment changes are visible in the list and detail endpoints', () => withApi(async request => {
   const item = await request('POST', '/equipment', 201, equipment);
   const path = `/equipment/${item.id}`;
   assert.deepEqual(item, { ...equipment, id: item.id, assetTag: 'EQ-TEST', lastServiceDate: null });
   assert.deepEqual((await request('GET', '/equipment', 200))[0], item);
   await request('POST', '/equipment', 409, { ...equipment, assetTag: ' EQ-TEST ' });
-  const patch = { status: 'In maintenance', nextServiceDate: null };
+  const patch = { branch: 'Navy', status: 'In maintenance', nextServiceDate: null };
   const updated = await request('PATCH', path, 200, patch);
   assert.deepEqual(updated, { ...item, ...patch });
   assert.deepEqual(await request('GET', path, 200), updated);
@@ -71,6 +96,15 @@ test('equipment changes are visible in the list and detail endpoints', () => wit
   await request('GET', path, 404);
   await request('PATCH', path, 404, patch);
   await request('DELETE', path, 404);
+}));
+
+test('vessels and aircraft can be added and updated across branches', () => withApi(async request => {
+  const vessel = { ...equipment, name: 'Demo Rescue Boat', branch: 'Navy', category: 'Vessels' };
+  const item = await request('POST', '/equipment', 201, vessel);
+  const update = { name: 'Demo Transport Aircraft', branch: 'Air Force', category: 'Aircraft' };
+  const updated = await request('PATCH', `/equipment/${item.id}`, 200, update);
+  assert.deepEqual(updated, { ...item, ...update });
+  assert.equal((await request('PATCH', `/equipment/${item.id}`, 200, { location: 'Hangar 3' })).branch, 'Air Force');
 }));
 
 test('maintenance is ordered by service date and updates only the last service', () => withApi(async request => {
@@ -90,16 +124,36 @@ test('maintenance is ordered by service date and updates only the last service',
   await request('POST', '/maintenance', 404, entry);
 }));
 
+test('editing and deleting service records recalculates the last service date', () => withApi(async request => {
+  const item = await request('POST', '/equipment', 201, equipment);
+  const entry = await request('POST', '/maintenance', 201, { ...service, equipmentId: item.id });
+  const path = `/maintenance/${entry.id}`;
+  const itemPath = `/equipment/${item.id}`;
+  for (const invalid of [
+    {}, { equipmentId: 1 }, { type: 'Other' }, { notes: '' }, { serviceDate: '9999-01-01' },
+  ]) await request('PATCH', path, 400, invalid);
+  const edit = { type: 'Repair', notes: 'Replaced case.' };
+  assert.deepEqual(await request('PATCH', path, 200, edit), { ...entry, ...edit });
+  const updated = await request('PATCH', path, 200, { serviceDate: '2024-01-02' });
+  assert.deepEqual(updated, { ...entry, ...edit, serviceDate: '2024-01-02' });
+  assert.deepEqual(await request('GET', itemPath, 200), { ...item, lastServiceDate: updated.serviceDate });
+  await request('DELETE', path, 204);
+  assert.deepEqual(await request('GET', itemPath, 200), item);
+  await request('PATCH', path, 404, edit);
+  await request('DELETE', path, 404);
+}));
+
 test('invalid requests return JSON errors without changing inventory', () => withApi(async request => {
   const before = await request('GET', '/equipment', 200);
   const id = before[0].id;
   await request('POST', '/equipment', 415, 'test', 'text/plain');
   await request('POST', '/equipment', 400, '{');
   await request('POST', '/equipment', 400, { name: 'Missing fields' });
+  await request('POST', '/equipment', 400, { ...equipment, branch: undefined });
   await request('GET', '/equipment/1abc', 400);
   await request('GET', '/maintenance?equipmentId=-1', 400);
   for (const patch of [
-    {}, { name: '  ' }, { status: 'Unknown' }, { category: 'Unknown' },
+    {}, { name: '  ' }, { branch: 'Unknown' }, { status: 'Unknown' }, { category: 'Unknown' },
     { assetTag: '!!!' }, { nextServiceDate: '2024-02-30' }, { id: 12 },
   ]) await request('PATCH', `/equipment/${id}`, 400, patch);
   for (const invalid of [{ type: 'Other' }, { notes: '' }, { serviceDate: '9999-01-01' }]) {

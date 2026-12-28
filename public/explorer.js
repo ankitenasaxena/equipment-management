@@ -1,7 +1,7 @@
 const endpoints = [
   {
     method: 'GET', path: '/api/equipment', label: 'List equipment',
-    description: 'Returns all equipment, newest additions first.',
+    description: 'Returns Army, Navy and Air Force equipment, newest additions first.',
   },
   {
     method: 'GET', path: '/api/equipment/:id', label: 'Get details',
@@ -9,9 +9,9 @@ const endpoints = [
   },
   {
     method: 'POST', path: '/api/equipment', label: 'Add equipment',
-    description: 'Add an item with a unique asset tag. Edit the example before running it again.',
+    description: 'Use a unique asset tag and choose Army, Navy or Air Force for the branch.',
     body: {
-      name: 'Comet Utility Vehicle', assetTag: 'EQ-2001', category: 'Vehicles',
+      name: 'Comet Utility Vehicle', assetTag: 'EQ-2001', branch: 'Army', category: 'Vehicles',
       status: 'Available', location: 'Depot Beta', nextServiceDate: null,
     },
   },
@@ -23,6 +23,8 @@ const endpoints = [
   {
     method: 'DELETE', path: '/api/equipment/:id', label: 'Delete equipment',
     description: 'Permanently removes the item and all of its maintenance records.',
+    confirm: id => `Delete equipment #${id} and all its maintenance records?`,
+    result: 'Equipment and related maintenance records deleted.',
   },
   {
     method: 'GET', path: '/api/maintenance', label: 'List records',
@@ -37,6 +39,17 @@ const endpoints = [
       type: 'Inspection', notes: 'Checked the equipment and updated its inventory label.',
     },
   },
+  {
+    method: 'PATCH', path: '/api/maintenance/:id', label: 'Update record',
+    description: 'Update the service date, type or notes. The equipment ID stays the same.',
+    body: { notes: 'Inspection complete. Replaced the worn label.' },
+  },
+  {
+    method: 'DELETE', path: '/api/maintenance/:id', label: 'Delete record',
+    description: 'Permanently removes one maintenance record. The equipment stays in the inventory.',
+    confirm: id => `Delete maintenance record #${id}?`,
+    result: 'Maintenance record deleted.',
+  },
 ];
 
 const get = id => document.getElementById(id);
@@ -46,6 +59,7 @@ const id = get('id');
 const body = get('body');
 let selected;
 let equipmentId = 24;
+let maintenanceId = 46;
 
 const buttons = endpoints.map((endpoint, index) => {
   const { method, path, label } = endpoint;
@@ -82,9 +96,11 @@ function select(index) {
   get('description').textContent = selected.description;
   get('run').classList.toggle('danger', selected.method === 'DELETE');
   id.required = selected.path.includes(':id');
+  const record = selected.path === '/api/maintenance/:id';
+  get('id-name').textContent = record ? 'Maintenance record ID' : 'Equipment ID';
   get('id-field').hidden = !id.required && !selected.filter;
   get('optional').hidden = !selected.filter;
-  id.value = id.required ? equipmentId : '';
+  id.value = record ? maintenanceId : id.required ? equipmentId : '';
   get('json-field').hidden = !selected.body;
   if (selected.body) {
     const sample = { ...selected.body };
@@ -98,7 +114,7 @@ function select(index) {
 async function run(event) {
   event.preventDefault();
   const { method } = selected;
-  if (method === 'DELETE' && !confirm(`Delete equipment #${id.value} and all its maintenance records?`)) return;
+  if (method === 'DELETE' && !confirm(selected.confirm(id.value))) return;
 
   const options = { method, signal: AbortSignal.timeout(10000) };
   if (selected.body) {
@@ -111,9 +127,10 @@ async function run(event) {
   try {
     const response = await fetch(get('path').textContent, options);
     const data = response.status === 204 ? null : await response.json();
-    const output = data ? JSON.stringify(data, null, 2) : 'Equipment and related maintenance records deleted.';
+    const output = data ? JSON.stringify(data, null, 2) : selected.result;
     show(`${response.status} ${response.statusText}`, output, response.ok ? 'success' : 'error');
     if (response.ok && data?.assetTag) equipmentId = data.equipmentId ?? data.id;
+    if (response.ok && data?.equipmentId) maintenanceId = data.id;
   } catch {
     show('Request failed', 'Could not read the response. Check that the management API is running.', 'error');
   } finally {
