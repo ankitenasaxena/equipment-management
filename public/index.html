@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Management API · Sentinel</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/explorer.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap banner">
+      <img src="/mark.svg" width="32" height="36" alt="">
+      <strong>Sentinel</strong>
+      <span>Management API</span>
+      <a href="/dashboard" target="_blank" rel="noopener">
+        View dashboard <svg aria-hidden="true"><use href="/icons.svg#arrow"/></svg>
+      </a>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>API explorer</h1>
+    <p>Run requests against the demo inventory. Changes are saved and shared with the dashboard.</p>
+    <div class="layout">
+      <nav class="panel" aria-label="API requests">
+        <h2><svg aria-hidden="true"><use href="/icons.svg#boxes"/></svg> Equipment</h2>
+        <div id="equipment"></div>
+        <h2><svg aria-hidden="true"><use href="/icons.svg#wrench"/></svg> Maintenance</h2>
+        <div id="maintenance"></div>
+      </nav>
+      <select id="picker" aria-label="Select a request"></select>
+      <div class="workspace">
+        <form class="panel">
+          <div class="toolbar">
+            <span id="method" class="badge"></span>
+            <code id="path"></code>
+            <button id="run">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3 21 12 6 21Z"/></svg>
+              Run request
+            </button>
+          </div>
+          <p id="description"></p>
+          <label id="id-field" hidden>
+            Equipment ID <span id="optional">(optional)</span>
+            <input id="id" type="number" min="1" step="1" value="24" inputmode="numeric">
+          </label>
+          <label id="json-field" hidden>
+            Request body <span>JSON</span>
+            <textarea id="body" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+          </label>
+        </form>
+        <section class="panel" aria-labelledby="response-title">
+          <div class="toolbar">
+            <h2 id="response-title">Response</h2>
+            <span id="status" class="badge" role="status"></span>
+          </div>
+          <pre id="response" tabindex="0"></pre>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
